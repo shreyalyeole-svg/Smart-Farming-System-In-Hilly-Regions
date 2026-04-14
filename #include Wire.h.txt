@@ -1,0 +1,122 @@
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <DHT.h>
+#include <Adafruit_Sensor.h>
+
+// ---------------- LCD ----------------
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+// ---------------- DHT ----------------
+#define DHTPIN 4
+#define DHTTYPE DHT22
+DHT dht(DHTPIN, DHTTYPE);
+
+// ---------------- PINS ----------------
+#define SOIL1_PIN 34
+#define SOIL2_PIN 35
+#define RAIN_PIN 32
+#define RELAY_PIN 14
+
+// ---------------- THRESHOLDS ----------------
+#define SOIL_DRY 2500
+#define RAIN_THRESHOLD 2000
+#define TEMP_THRESHOLD 32
+
+void setup() {
+  Serial.begin(115200);
+
+  // RELAY SAFE START (VERY IMPORTANT)
+  pinMode(RELAY_PIN, OUTPUT);
+  digitalWrite(RELAY_PIN, HIGH);  // OFF
+  delay(500); // allow relay to stabilize
+
+  // LCD
+  lcd.init();
+  lcd.backlight();
+
+  // DHT
+  dht.begin();
+
+  analogReadResolution(12);
+
+  // Startup Message
+  lcd.setCursor(0, 0);
+  lcd.print("SMART FARMING");
+  lcd.setCursor(0, 1);
+  lcd.print("SYSTEM READY");
+  delay(2000);
+  lcd.clear();
+}
+
+void loop() {
+
+  // -------- READ SENSORS --------
+  float temp = dht.readTemperature();
+  float hum  = dht.readHumidity();
+
+  int soil1 = analogRead(SOIL1_PIN);
+  int soil2 = analogRead(SOIL2_PIN);
+  int rain  = analogRead(RAIN_PIN);
+
+  // -------- VALIDATION --------
+  if (isnan(temp) || isnan(hum)) {
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("DHT ERROR!");
+    Serial.println("DHT ERROR!");
+    digitalWrite(RELAY_PIN, HIGH); // SAFETY OFF
+    delay(2000);
+    return;
+  }
+
+  // -------- CONDITIONS --------
+  bool isDrySoil = (soil1 > SOIL_DRY || soil2 > SOIL_DRY);
+  bool isRaining = (rain < RAIN_THRESHOLD);
+  bool isHot     = (temp > TEMP_THRESHOLD);
+
+  // -------- LCD DISPLAY --------
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("S1:");
+  lcd.print(soil1);
+  lcd.print(" S2:");
+  lcd.print(soil2);
+
+  lcd.setCursor(0, 1);
+  lcd.print("T:");
+  lcd.print(temp, 1);
+  lcd.print(" H:");
+  lcd.print(hum, 0);
+
+  // -------- CONTROL LOGIC (STABLE) --------
+  if (isRaining) {
+    digitalWrite(RELAY_PIN, HIGH);   // OFF
+    Serial.println("Pump OFF (RAIN)");
+  }
+  else if (isDrySoil || isHot) {
+    digitalWrite(RELAY_PIN, LOW);    // ON
+    Serial.println("Pump ON (DRY/HOT)");
+  }
+  else {
+    digitalWrite(RELAY_PIN, HIGH);   // OFF
+    Serial.println("Pump OFF (NORMAL)");
+  }
+
+  // -------- DEBUG --------
+  Serial.println("------ DATA ------");
+  Serial.print("Soil1: "); Serial.println(soil1);
+  Serial.print("Soil2: "); Serial.println(soil2);
+  Serial.print("Rain : "); Serial.println(rain);
+  Serial.print("Temp : "); Serial.println(temp);
+  Serial.print("Hum  : "); Serial.println(hum);
+
+  Serial.print("Dry Soil: "); Serial.println(isDrySoil ? "YES" : "NO");
+  Serial.print("Raining: "); Serial.println(isRaining ? "YES" : "NO");
+
+  Serial.print("Pump: ");
+  Serial.println(digitalRead(RELAY_PIN) == LOW ? "ON" : "OFF");
+
+  Serial.println("------------------");
+
+  delay(2000);
+}
